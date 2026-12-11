@@ -20,9 +20,8 @@ import com.hereliesaz.hg2gui.R
 import com.hereliesaz.hg2gui.terminal.Hg2Downloader
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
+import com.hereliesaz.aznavrail.updates.AzUpdateChecker
+import com.hereliesaz.aznavrail.updates.AzGitHubFeed
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -31,7 +30,6 @@ import java.util.concurrent.TimeUnit
  * Only non-debuggable release builds are ever offered or installed - see UpdatePolicy.kt for the
  * channel contract. */
 object AppUpdateChecker {
-    private const val RELEASES_TAG_API = "https://api.github.com/repos/HereLiesAz/HG2Gui/releases/tags/"
     // Used only if the installed versionName can't be parsed.
     private const val FALLBACK_SERIES = "0.7"
     private const val PREFS = "hg2gui_updates"
@@ -64,31 +62,17 @@ object AppUpdateChecker {
     fun check(context: Context): Update? {
         val installedCode = installedVersionCode(context)
         val installedName = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
-        val request = Request.Builder()
-            .url(RELEASES_TAG_API + updateReleaseTag(releaseSeries(installedName)))
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "HG2Gui-update-checker")
-            .build()
-
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                val assets = JSONObject(response.body.string()).optJSONArray("assets") ?: JSONArray()
-                // GitHub's asset API omits the digest field for older releases; when absent,
-                // sha256 is null and verifyDownloadedApk skips the hash check (APK signature
-                // verification still runs and is the primary integrity gate).
-                newestUpdate(
-                    (0 until assets.length()).mapNotNull { i ->
-                        assets.optJSONObject(i)?.let {
-                            ReleaseAsset(it.optString("name"), it.optString("browser_download_url"), it.optString("digest").ifEmpty { null })
-                        }
-                    },
-                    installedCode
-                )
-            }
-        } catch (_: Exception) {
-            null
-        }
+        val feed = AzUpdateChecker.readGitHubReleases(
+            context, "HereLiesAz/HG2Gui",
+            includePrereleases = true,
+            releaseTag = updateReleaseTag(releaseSeries(installedName)),
+        ) as? AzGitHubFeed.Loaded ?: return null
+        return newestUpdate(
+            feed.releases.flatMap { release ->
+                release.assets.map { ReleaseAsset(it.name, it.downloadUrl, it.digest) }
+            },
+            installedCode,
+        )
     }
 
     fun checkAndNotify(context: Context) {
