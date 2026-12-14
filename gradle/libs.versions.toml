@@ -33,7 +33,7 @@ termuxAmLibrary = "v2.0.0"
 uiTooling = "1.12.2"
 window = "1.5.1"
 uiautomatorShell = "2.4.1"
-composeHotReload = "1.2.0"
+composeHotReload = "1.3.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidx-activityCompose" }
